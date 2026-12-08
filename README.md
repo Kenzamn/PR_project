@@ -1,7 +1,7 @@
 # HAM10000 Skin Lesion Classification & Retrieval Pipeline
 
 **University M'Hamed Bougara of Boumerdes (UMBB) — Faculty of Sciences**  
-**Program:** Master 2 I2A — **Module:** Pattern Recognition (Module Project)
+**Program:** Master 2 I2A  **Module:** Pattern Recognition (Module Project)
 
 ---
 
