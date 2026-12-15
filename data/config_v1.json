@@ -1,0 +1,54 @@
+{
+  "dataset": "HAM10000 (Tschandl et al., Sci. Data 5:180161, 2018), CC BY-NC 4.0",
+  "seed": 42,
+  "classes": [
+    "akiec",
+    "bcc",
+    "bkl",
+    "df",
+    "mel",
+    "nv",
+    "vasc"
+  ],
+  "class_names": {
+    "nv": "Melanocytic nevi",
+    "mel": "Melanoma",
+    "bkl": "Benign keratosis-like lesions",
+    "bcc": "Basal cell carcinoma",
+    "akiec": "Actinic keratoses / intraepithelial carcinoma",
+    "vasc": "Vascular lesions",
+    "df": "Dermatofibroma"
+  },
+  "split_file": "/content/drive/MyDrive/Project_PR/splits/split_v1.csv",
+  "folds_file": "/content/drive/MyDrive/Project_PR/splits/folds_v1.csv",
+  "split_sizes": {
+    "train": 7145,
+    "val": 1429,
+    "test": 1441
+  },
+  "n_folds": 5,
+  "img_size": 224,
+  "mean": [
+    0.485,
+    0.456,
+    0.406
+  ],
+  "std": [
+    0.229,
+    0.224,
+    0.225
+  ],
+  "augmentation": "A1",
+  "pre_resize": true,
+  "balanced_sampler": true,
+  "batch_size": 64,
+  "class_weights_train_only": {
+    "akiec": 4.183255195617676,
+    "bcc": 2.8511571884155273,
+    "bkl": 1.308608055114746,
+    "df": 12.92043399810791,
+    "mel": 1.2539488077163696,
+    "nv": 0.21403110027313232,
+    "vasc": 10.10608196258545
+  }
+}
