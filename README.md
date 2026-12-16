@@ -8,433 +8,237 @@
 
 ## 1. Overview & Objectives
 
-This repository implements a reproducible pattern recognition pipeline for automated dermoscopic skin lesion classification and content-based image retrieval (CBIR) using the **HAM10000 dataset**.
+This repository implements a reproducible pattern recognition pipeline for automated dermoscopic skin lesion classification and content-based image retrieval (CBIR) on the **HAM10000** dataset, from raw data to result interpretation.
 
-The project explores and compares three main approaches:
+The project compares three families of approaches:
 
-1. **Classical Machine Learning:** Handcrafted color, texture, and shape descriptors combined with traditional classifiers such as Support Vector Machines (SVM) and Random Forest.
-2. **Learned Representations:** Feature extraction using pretrained deep learning architectures, linear probing, fine-tuning, representation visualization, and content-based image retrieval.
-3. **Ensemble Learning:** Bagging, gradient boosting, and stacking to investigate whether combining different models improves classification performance.
+1. **Classical machine learning:** handcrafted color, texture, edge and shape descriptors with SVM, Random Forest and Logistic Regression (the baseline).
+2. **Learned representations:** frozen pretrained encoders (ResNet50, ViT, DINO), linear probing, fine-tuning, PCA / t-SNE visualization and content-based image retrieval.
+3. **Ensemble learning:** bagging with OOB error, XGBoost, and out-of-fold (OOF) stacking, with calibration and bootstrap confidence intervals.
 
-The project follows an end-to-end workflow covering:
+**Main objective:** compare handcrafted features, learned representations and ensembles under one leakage-free protocol, and analyze where and why they fail (class imbalance, melanoma vs. nevus confusion).
 
-- Exploratory Data Analysis (EDA).
-- Data preparation and leakage-free splitting.
-- Class imbalance handling.
-- Classical and deep learning approaches.
-- Ensemble learning.
-- Classification and retrieval evaluation.
-- Error analysis and visualization.
-
-**Main objective:** Compare handcrafted features, learned representations, and ensemble approaches to investigate their effectiveness in skin lesion classification and image retrieval.
+This is an academic prototype, **not** a diagnostic tool.
 
 ---
 
-## Project Status
+## 2. Project Status
 
 | Stage | Notebook | Status |
 |---|---|---|
 | Data preparation, EDA, leakage-free split, OOF folds | `01_...` | Done |
 | Classical baseline (handcrafted features + SVM / RF / LogReg) | `01_...` | Done |
-| Learned representations, linear probing, fine-tuning, CBIR | `02_...` | In progress |
-| Ensembles (bagging, XGBoost, OOF stacking) and final evaluation | `03_...` | In progress |
-| Technical report and defense slides | `report/` | In progress |
-
-> Results below are only reported for completed stages. Sections marked *planned* describe the intended protocol.
+| Frozen encoders, linear probing, fine-tuning, PCA/t-SNE, CBIR | `02_...` | Done |
+| Bagging, XGBoost, OOF stacking, calibration, error analysis, demo | `03_...` | Done |
+| Technical report (`report/`) and defense slides | — | Final assembly |
 
 ---
 
-## 2. Dataset & Licensing
+## 3. Dataset & Licensing
 
-- **Dataset:** HAM10000 (*Human Against Machine with 10000 training images*).
-- **Original publication:** Tschandl, P., Rosendahl, C., & Kittler, H. (2018).
-- **Paper:** *The HAM10000 dataset, a large collection of multi-source dermatoscopic images of common pigmented skin lesions.*
-- **Journal:** Scientific Data, 5, 180161.
-- **License:** CC BY-NC 4.0.
+- **Dataset:** HAM10000 (*Human Against Machine with 10000 training images*), 10,015 dermatoscopic images, 7,470 unique lesions.
+- **Reference:** Tschandl, P., Rosendahl, C., & Kittler, H. (2018). *Scientific Data*, 5, 180161.
+- **License:** CC BY-NC 4.0 (academic use).
 
-### Diagnostic Classes
+| Label | Diagnosis | Images |
+|---|---|---:|
+| `nv` | Melanocytic nevi | 6,705 |
+| `mel` | Melanoma | 1,113 |
+| `bkl` | Benign keratosis-like lesions | 1,099 |
+| `bcc` | Basal cell carcinoma | 514 |
+| `akiec` | Actinic keratoses / intraepithelial carcinoma | 327 |
+| `vasc` | Vascular lesions | 142 |
+| `df` | Dermatofibroma | 115 |
 
-The dataset contains seven diagnostic categories:
+**Why it is a hard problem:** 58:1 class imbalance, visual similarity between melanoma and benign lesions, hair/vignetting artifacts, and several images per lesion (a leakage trap).
 
-| Label | Diagnosis |
-|---|---|
-| `nv` | Melanocytic nevi |
-| `mel` | Melanoma |
-| `bkl` | Benign keratosis-like lesions |
-| `bcc` | Basal cell carcinoma |
-| `akiec` | Actinic keratoses / intraepithelial carcinoma |
-| `vasc` | Vascular lesions |
-| `df` | Dermatofibroma |
-
-The dataset contains 10,015 dermoscopic images.
-
-**Data management:** Raw images, ZIP archives, and large trained checkpoints are excluded from Git tracking and stored externally (e.g., Google Drive or local storage).
+**Data management:** raw images, ZIP archives, features, embeddings and model checkpoints are **not** tracked in Git. They live on Google Drive (`Project_PR`) and are regenerated by running the notebooks in order.
 
 ---
 
-## 3. Repository Structure
-
-Current structure of the repository:
+## 4. Repository Structure
 
 ```text
 PR_project/
 ├── README.md
 ├── requirements.txt
+├── .gitignore
 ├── notebooks/
 │   ├── 01_data_preparation_and_classical_baseline.ipynb
 │   ├── 02_learned_representations.ipynb
 │   └── 03_ensembles_and_evaluation.ipynb
-└── data/
-    ├── config_v1.json
-    └── splits/
-        ├── split_v1.csv
-        └── folds_v1.csv
+├── data/
+│   ├── config_v1.json
+│   └── splits/
+│       ├── split_v1.csv
+│       └── folds_v1.csv
+└── report/            # technical report (PDF) and defense slides
 ```
 
-Generated artifacts (features, embeddings, trained models, predictions, evaluation outputs) and raw images are **not tracked in Git**. They are stored on Google Drive (`Project_PR`) and are regenerated by running the notebooks in order. Planned additions: `report/` (figures, tables, slides, technical report).
+---
+
+## 5. Experimental Protocol (shared by all notebooks)
+
+- **Split:** group-aware (`lesion_id`) and stratified by diagnosis, created once and stored in `split_v1.csv`. No lesion appears in more than one partition (verified).
+
+| Partition | Images | Lesions |
+|---|---:|---:|
+| Train | 7,145 | 5,336 |
+| Validation | 1,429 | 1,067 |
+| Test | 1,441 | 1,067 |
+
+- **OOF folds:** 5 lesion-grouped, stratified folds inside the training set (`folds_v1.csv`) for out-of-fold predictions, bagging and stacking.
+- **Selection:** train fits models, validation selects hyperparameters / models / decision rule, test is used once at the end.
+- **Imbalance handling (train only):** class weights, balanced / sqrt-balanced sampling, augmentation variants A0–A3, and post-hoc logit adjustment. Validation and test keep their natural distribution and are never augmented.
+- **Class order (fixed):** `akiec, bcc, bkl, df, mel, nv, vasc`. Row order of every array follows `split_v1.csv`.
+- **Seed:** `SEED = 42` (Python, NumPy, PyTorch).
+- **Decision rule:** `argmax(log p − τ · log prior)`; τ = 0 is the raw argmax. τ is chosen on validation only.
+- **Metrics:** macro-F1 and balanced accuracy (headline), per-class recall, confusion matrix, 15-bin ECE with reliability diagrams.
 
 ---
 
-## 4. Data Preparation, Splitting & Imbalance Strategy
+## 6. Methods and Results
 
-### 4.1 Exploratory Data Analysis
+### 6.1 Classical baseline (`notebooks/01_...`)
 
-The initial data analysis includes:
+441 handcrafted features per image (128×128 resize, rough Otsu lesion mask):
 
-- Class distribution and imbalance ratio.
-- Number of unique lesions and images per lesion.
-- Missing values and metadata inspection.
-- Diagnosis confirmation types (`dx_type`).
-- Age, sex, and anatomical localization distributions.
-- Image dimensions and visual samples from each class.
-
-EDA figures and statistical summaries are saved for the final report.
-
-### 4.2 Data Splitting & Leakage Prevention
-
-HAM10000 contains multiple images that may correspond to the same physical lesion.
-
-To avoid data leakage, images are grouped by `lesion_id` when constructing the training, validation, and test partitions.
-
-Splitting is group-aware (by `lesion_id`) and stratified by `dx`.
-
-The shared dataset partitions are:
-
-| Partition | Number of images |
+| Group | Features |
 |---|---:|
-| Training | 7,145 |
-| Validation | 1,429 |
-| Test | 1,441 |
-| **Total** | **10,015** |
+| Color (HSV histograms, CIELAB statistics, lesion vs. skin contrast) | 69 |
+| Texture (uniform LBP at 2 scales, GLCM) | 38 |
+| Edges (HOG) | 324 |
+| Lesion shape (Hu moments, area ratio, convexity, circularity) | 10 |
 
-Group-aware splitting was verified: no `lesion_id` appears in more than one partition.
+Classifiers (class-balanced, scaler fit on train only, tuned on validation macro-F1): linear SVM, RBF SVM, Random Forest, Logistic Regression. Best: **RBF SVM** (C=1, γ=0.001) with prior correction τ = 0.5 (validation macro-F1 0.541).
 
-Five-fold out-of-fold (OOF) partitions over the training set (7,145 images) are stored in `folds_v1.csv`.
+Final test result (run once): macro-F1 **0.496**, balanced accuracy **0.535**, accuracy 0.729. The raw-argmax test run (macro-F1 0.507, balanced accuracy 0.489) is kept for reference only.
 
-All notebooks must use the same shared split and fold definitions.
+Feature ablation (Logistic Regression, validation macro-F1): color alone 0.430, and removing color drops the score from 0.479 to 0.303; HOG adds almost nothing.
 
-### 4.3 Class Imbalance Handling
+### 6.2 Learned representations and CBIR (`notebooks/02_...`)
 
-Because the dataset has an imbalanced class distribution, different balancing strategies are investigated.
+- **Frozen encoders:** ResNet50 (ImageNet), ViT-B/16, DINO ViT-B/16, 224×224 inputs, embeddings saved in `split_v1.csv` order.
+- **Linear probes** (validation macro-F1): ResNet50 0.471, ViT 0.614, **DINO 0.663** (selected on validation). Probes also produce grouped OOF probabilities for stacking.
+- **Fine-tuning DINO:** backbone frozen for the first epochs, then unfrozen with a smaller learning rate, early stopping on validation macro-F1. Best validation macro-F1 **0.751** (accuracy 0.838).
+- **Ablations:** imbalance strategies on frozen features (natural, balanced sampler, class weights, logit adjustment) and augmentation variants A0–A3 on fine-tuning (see report).
+- **Visualization:** PCA and t-SNE of the embeddings show partial clustering and strong overlap between `mel`, `nv` and `bkl`.
+- **CBIR** (gallery = train, queries = validation, cosine similarity on DINO embeddings): Recall@1 0.717, Recall@5 0.915, Recall@10 0.959, mAP@10 0.704. Scores are dominated by `nv`; rare classes are much lower.
 
-The training pipeline uses:
+### 6.3 Ensembles and evaluation (`notebooks/03_...`)
 
-- **WeightedRandomSampler:** Assigns higher sampling probabilities to minority classes.
-- **Data Augmentation:** Uses separate light and strong augmentation pipelines depending on the class.
-- **Weighted Loss:** An alternative strategy to be evaluated against balanced sampling.
-- **Logit Adjustment:** An additional imbalance-handling approach to be investigated.
+- **Bagging with OOB:** 200 balanced decision trees on classical features and 25 balanced Logistic Regressions on DINO embeddings. Image-level OOB macro-F1 is optimistic compared with lesion-grouped OOF (0.708 vs 0.635 on embeddings, 0.515 vs 0.477 on classical features) because images of the same lesion fall in both the bag and the OOB set.
+- **XGBoost:** classical features and embeddings, sample weights for imbalance, early stopping on validation.
+- **OOF stacking:** 10 base models (classical, linear probes, bagging, XGBoost), log-probability meta-features, multinomial Logistic Regression meta-learner tuned on validation (validation macro-F1 0.735, 0.747 with τ = 0.20).
+- **Bootstrap CIs:** 1,000 paired bootstrap resamples of the test set.
+- **Error analysis:** confusion matrices, error galleries (melanoma vs. nevus), calibration plots.
+- **Demo:** the final notebook cells take an image (test id or upload), return the 7-class probabilities and the 5 most similar training cases, with an "academic prototype" disclaimer.
 
-All balancing and augmentation operations are restricted to training data.
+### 6.4 Final comparison on the held-out test set
 
-Validation and test sets retain their original class distributions and are evaluated without random augmentation.
+| Model | Rule | Acc | Macro-F1 | Bal. acc | ECE |
+|---|---|---:|---:|---:|---:|
+| SVM RBF (classical baseline) | raw | 0.766 | 0.507 | 0.488 | 0.017 |
+| SVM RBF (classical baseline) | τ = 0.50 | 0.729 | 0.496 | 0.535 | 0.017 |
+| DINO linear probe | raw | 0.799 | 0.660 | 0.643 | 0.138 |
+| DINO linear probe | τ = 0.10 | 0.797 | 0.660 | 0.646 | 0.138 |
+| Bagging (embeddings) | raw | 0.798 | 0.666 | 0.665 | 0.030 |
+| Bagging (embeddings) | τ = 0.10 | 0.785 | 0.652 | 0.675 | 0.030 |
+| XGBoost (embeddings) | raw | 0.756 | 0.583 | 0.605 | 0.055 |
+| XGBoost (embeddings) | τ = 0.10 | 0.740 | 0.571 | 0.604 | 0.055 |
+| Stacking | raw | 0.842 | 0.710 | 0.677 | 0.029 |
+| Stacking | τ = 0.20 | 0.833 | 0.707 | 0.704 | 0.029 |
+| Fine-tuned DINO | raw | 0.827 | 0.682 | 0.668 | 0.049 |
+| Fine-tuned DINO | τ = 0.20 | 0.828 | 0.690 | 0.694 | 0.049 |
 
-Different augmentation and balancing configurations may be compared through controlled ablation experiments.
+Test macro-F1 with 95% bootstrap confidence intervals (selected decision rule):
 
----
+| Approach | Macro-F1 | 95% CI |
+|---|---:|---|
+| Classical baseline | 0.495 | [0.456, 0.534] |
+| DINO linear probe | 0.656 | [0.590, 0.715] |
+| Bagging | 0.648 | [0.589, 0.704] |
+| XGBoost | 0.568 | [0.510, 0.624] |
+| Fine-tuned DINO | 0.688 | [0.634, 0.739] |
+| **Stacking** | **0.703** | [0.637, 0.757] |
 
-## 5. Classical Machine Learning Baseline
+Stacking improves on the classical baseline (+0.208, CI [+0.146, +0.267]), the linear probe, bagging and XGBoost. Its difference with the fine-tuned model (+0.015, CI [−0.039, +0.067]) is **not** statistically significant, but stacking is better calibrated (ECE 0.029 vs 0.049).
 
-The classical baseline establishes a reference point for comparing traditional machine learning with learned deep representations.
-
-### 5.1 Handcrafted Feature Extraction
-
-Each image is resized, a rough lesion mask is obtained (Otsu thresholding on the blurred grayscale image, keeping the most central blob), and a 441-dimensional feature vector is computed:
-
-- **Color (69 features):** HSV histograms, CIELAB channel statistics (mean, std, skewness), and lesion-vs-background color contrast.
-- **Texture (38 features):** Local Binary Patterns (uniform, two scales) and Gray-Level Co-occurrence Matrix (GLCM) statistics.
-- **Gradient (324 features):** Histogram of Oriented Gradients (HOG).
-- **Lesion shape (10 features):** geometric descriptors computed from the lesion mask.
-
-The extracted features are organized into a feature matrix with one row per image (`features/classical.npy`, stored on Drive). A feature-group ablation (each group alone vs. all-without-group) is saved in `eda/baseline_feature_ablation.csv`.
-
-### 5.2 Classical Classifiers
-
-The baseline evaluates (all hyperparameters tuned on validation only):
-
-- Support Vector Machine (SVM).
-- Random Forest (RF).
-
-Feature extraction and classifier configurations will be evaluated using the shared data partitions.
-
-### 5.3 Baseline Results
-
-Best classical model: **SVM (RBF kernel)**, selected on validation macro-F1 (C=1, gamma=0.001), with a prior-correction of the decision rule (tau = 0.5) chosen on validation only. The test set was evaluated once after freezing all choices.
-
-| Model | Val macro-F1 (tau = 0.5) | Test macro-F1 | Test balanced acc. | Test acc. |
-|---|---:|---:|---:|---:|
-| SVM (RBF) + prior correction | 0.541 | 0.496 | 0.535 | 0.729 |
-
-Per-class test recall: akiec 0.50, bcc 0.46, bkl 0.52, df 0.11, mel 0.51, nv 0.84, vasc 0.81. The rarest classes (notably `df`, 9 test images) remain the hardest.
-
-The classical baseline serves as the reference for subsequent experiments.
-
----
-
-## 6. Learned Representations & Content-Based Image Retrieval (in progress)
-
-This stage investigates feature representations learned by pretrained deep learning architectures.
-
-### 6.1 Pretrained Feature Extractors
-
-The planned architectures include:
-
-- ResNet.
-- Vision Transformer (ViT).
-- DINO / self-supervised vision representations.
-
-Pretrained models are initially used as frozen feature extractors.
-
-### 6.2 Linear Probing
-
-Extracted embeddings are evaluated using lightweight classifiers, such as a linear classification layer.
-
-This allows comparison of the quality of different learned representations without initially fine-tuning the entire backbone.
-
-### 6.3 Fine-Tuning
-
-The best-performing encoder is selected using validation results and further fine-tuned for the classification task.
-
-### 6.4 Imbalance Ablation
-
-Different imbalance strategies are compared, including:
-
-- Balanced sampling.
-- Class-weighted loss.
-- Different augmentation configurations.
-
-### 6.5 Latent Space Visualization
-
-Learned representations are visualized using:
-
-- Principal Component Analysis (PCA).
-- t-distributed Stochastic Neighbor Embedding (t-SNE).
-
-These visualizations help investigate how different diagnostic classes are distributed in the learned feature space.
-
-### 6.6 Content-Based Image Retrieval (CBIR)
-
-The learned embeddings are also used for image retrieval.
-
-The system retrieves visually similar images using nearest-neighbor search in the embedding space.
-
-Retrieval performance is evaluated using:
-
-- Recall@k.
-- Mean Average Precision (mAP).
+**Key observations**
+- Accuracy alone is misleading: predicting `nv` everywhere gives about 67% accuracy.
+- Learned representations clearly beat handcrafted features (macro-F1 about 0.66 vs 0.50).
+- Ensembles mainly improve calibration and stability, and give a modest gain in macro-F1.
+- Melanoma remains the hardest large class: it is frequently confused with nevi.
+- `df` (9 test images) and `vasc` (21) have very noisy recall.
 
 ---
 
-## 7. Ensemble Learning (in progress)
+## 7. Shared Artifacts & Integration Protocol
 
-This stage investigates whether combining different classifiers and representations improves classification performance.
-
-### 7.1 Bagging
-
-Bagging methods are evaluated using handcrafted features and learned embeddings.
-
-Out-of-bag (OOB) error is used where supported by the selected estimator.
-
-### 7.2 Boosting
-
-Gradient boosting is investigated using XGBoost.
-
-Experiments include both:
-
-- Handcrafted feature matrices.
-- Learned embedding matrices.
-
-### 7.3 Stacking
-
-Stacking combines predictions from multiple base models through a meta-classifier.
-
-To avoid information leakage:
-
-- Base models generate out-of-fold (OOF) predictions on training data.
-- The meta-classifier is trained using these OOF predictions.
-- Validation data is used for model selection.
-- Test data is reserved for final evaluation.
-
-The shared `folds_v1.csv` defines the cross-validation partitions.
+- `split_v1.csv`: train / validation / test partition. `folds_v1.csv`: 5 OOF folds on train. `config_v1.json`: class order and settings.
+- Every model exports float32 probabilities (rows sum to 1): `<model>_val.npy` (1,429 × 7), `<model>_test.npy` (1,441 × 7) and, for stacking, `<model>_oof.npy` (7,145 × 7), aligned with the saved image-id files.
+- Splits, folds and config files are never regenerated or edited.
 
 ---
 
-## 8. Evaluation Metrics & Error Analysis
-
-All classification approaches use a shared evaluation protocol.
-
-### 8.1 Classification Metrics
-
-The evaluation includes:
-
-- Accuracy.
-- Macro-F1 score.
-- Per-class Precision.
-- Per-class Recall.
-- Balanced Accuracy.
-- Confusion Matrix.
-- Probability Calibration.
-
-Macro-F1 and per-class recall receive particular attention because of the dataset's class imbalance.
-
-### 8.2 Retrieval Metrics
-
-Content-based image retrieval is evaluated using:
-
-- Recall@k.
-- Mean Average Precision (mAP).
-
-### 8.3 Error Analysis
-
-The final evaluation includes:
-
-- Qualitative error galleries.
-- Misclassified image inspection.
-- Per-class performance analysis.
-- Comparison of model strengths and weaknesses.
-- Discussion of methodological limitations.
-
-A final comparison table summarizes the performance of the different approaches.
-
----
-
-## 9. Shared Artifacts & Integration Protocol
-
-To ensure compatibility between the three notebooks, all team members follow common data and prediction conventions.
-
-### 9.1 Data Alignment
-
-- Every feature matrix must contain one row per image.
-- Image ordering must follow the shared image ID ordering defined by the project artifacts.
-- Image IDs must be retained to verify row alignment.
-- All models must use the same class ordering defined in `config_v1.json`.
-
-### 9.2 Prediction Outputs
-
-Each model must export:
-
-- Predicted probabilities for validation images.
-- Predicted probabilities for test images.
-- Class ordering information.
-
-Models participating in stacking must additionally export their out-of-fold predictions for training images.
-
-### 9.3 Model Selection Protocol
-
-- Training data is used for fitting models.
-- Validation data is used for hyperparameter tuning and model selection.
-- Test data is reserved for the final evaluation.
-- Test results must not influence model selection.
-
-### 9.4 Shared Configuration
-
-The project uses shared configuration files:
-
-- `split_v1.csv`: Defines the train/validation/test partitions.
-- `folds_v1.csv`: Defines cross-validation partitions.
-- `config_v1.json`: Defines shared configuration, including class ordering and reproducibility settings.
-
----
-
-## 10. Setup & Reproducibility
-
-### 10.1 Installation
-
-Clone the repository:
+## 8. Setup & Reproducibility
 
 ```bash
 git clone https://github.com/Kenzamn/PR_project.git
 cd PR_project
-```
-
-Install dependencies:
-
-```bash
 pip install -r requirements.txt
 ```
 
-### 10.2 Google Colab Execution
+Run on Google Colab with the Drive folder `Project_PR` containing the HAM10000 archive:
 
-1. Mount Google Drive containing the HAM10000 archive and shared project artifacts.
-2. Extract the dataset into the designated local runtime directory.
-3. Execute the data preparation and classical baseline notebook.
-4. Verify the shared split, folds, and configuration files.
-5. Execute the learned representations notebook.
-6. Execute the ensembles and evaluation notebook using the exported features and predictions.
+1. `notebooks/01_...` — data preparation, split, features, classical baseline.
+2. `notebooks/02_...` — embeddings, probes, fine-tuning, visualization, CBIR.
+3. `notebooks/03_...` — ensembles, evaluation, error analysis, demo.
 
-### 10.3 Reproducibility
-
-The project uses a shared random seed:
-
-```python
-SEED = 42
-```
-
-Random seeds should be controlled across Python, NumPy, and PyTorch wherever applicable.
-
-Experiment configurations are stored in `data/config_v1.json`. Note: the paths in this file point to the Colab Drive folder (`/content/drive/MyDrive/Project_PR/`) and must be adapted when running locally.
+Note: the paths in `data/config_v1.json` point to the Colab Drive folder (`/content/drive/MyDrive/Project_PR/`) and must be adapted for local runs.
 
 ---
 
-## 11. Team Responsibilities
+## 9. Team (group of 3)
 
-<!-- TODO: replace roles with real member names and update to the final group (5-6 members). -->
-
-| Member | Responsibilities |
+| Member | Role |
 |---|---|
-| **Member 1 — Data & Classical Baseline** | EDA, dataset preparation, leakage-free splitting, cross-validation folds, DataLoaders, augmentation, handcrafted descriptors, SVM, Random Forest, repository management, report and slides assembly. |
-| **Member 2 — Learned Representations** | Pretrained encoders, feature extraction, linear probing, fine-tuning, imbalance ablations, PCA/t-SNE, CBIR and retrieval evaluation. |
-| **Member 3 — Ensembles & Evaluation** | Shared evaluation module, calibration, bagging, XGBoost, OOF stacking, final comparison, error gallery, error analysis, limitations and demo. |
+| **Kenza** (`Kenzamn`) | EDA, leakage-free split and OOF folds, augmentation, classical baseline, repository and report assembly |
+| `yasmekx` — *full name to add* | Learned representations: encoders, linear probing, fine-tuning, imbalance and augmentation ablations, PCA/t-SNE, CBIR |
+| `KaoutherMaza` — *full name to add* | Ensembles and evaluation: calibration, bagging/OOB, XGBoost, OOF stacking, bootstrap CIs, error analysis, demo |
 
 ---
 
-## 12. Limitations
+## 10. Limitations
 
-This project is an academic research prototype and is not intended to replace professional medical diagnosis.
-
-Potential limitations include:
-
-- Imbalanced diagnostic categories.
-- Dataset-specific characteristics and acquisition differences.
-- Limited generalization beyond HAM10000.
-- Potential sensitivity to preprocessing and augmentation choices.
-- Differences between image-level and lesion-level evaluation.
-- Limitations of learned representations and handcrafted descriptors.
-- The need for external validation before considering real-world clinical applications.
+- Very small test classes (`df`: 9, `vasc`: 21), so per-class recall is noisy.
+- One fixed split; confidence intervals only come from bootstrap resampling of the test set.
+- Crude lesion mask and no hair removal in the classical baseline.
+- Labels come from different confirmation types (`nv` mostly follow-up/consensus, malignant classes histopathology), which may let models exploit non-morphological cues.
+- Image-level (not lesion-level) metrics; no clinical metadata; a single dataset with no external validation.
+- Not a clinical tool.
 
 ---
 
-## 13. References
+## 11. References
 
-1. Tschandl, P., Rosendahl, C., & Kittler, H. (2018). *The HAM10000 dataset, a large collection of multi-source dermatoscopic images of common pigmented skin lesions.* Scientific Data, 5, 180161.
-
-2. He, K., Zhang, X., Ren, S., & Sun, J. (2016). *Deep Residual Learning for Image Recognition.* Proceedings of CVPR.
-
-3. Caron, M., et al. (2021). *Emerging Properties in Self-Supervised Vision Transformers.* Proceedings of ICCV.
-
-4. Additional references for handcrafted descriptors, ensemble methods, image retrieval, and medical image classification will be included in the final technical report.
+1. Tschandl, P., Rosendahl, C., & Kittler, H. (2018). The HAM10000 dataset. *Scientific Data*, 5, 180161.
+2. Codella, N., et al. (2019). Skin lesion analysis toward melanoma detection 2018: ISIC challenge. arXiv:1902.03368.
+3. He, K., Zhang, X., Ren, S., & Sun, J. (2016). Deep residual learning for image recognition. *CVPR*.
+4. Dosovitskiy, A., et al. (2021). An image is worth 16x16 words. *ICLR*.
+5. Caron, M., et al. (2021). Emerging properties in self-supervised vision transformers. *ICCV*.
+6. Chen, T., & Guestrin, C. (2016). XGBoost: A scalable tree boosting system. *KDD*.
+7. Breiman, L. (1996). Bagging predictors. *Machine Learning*, 24(2), 123–140.
+8. Wolpert, D. H. (1992). Stacked generalization. *Neural Networks*, 5(2), 241–259.
+9. Saerens, M., Latinne, P., & Decaestecker, C. (2002). Adjusting the outputs of a classifier to new a priori probabilities. *Neural Computation*, 14(1), 21–41.
+10. Menon, A. K., et al. (2021). Long-tail learning via logit adjustment. *ICLR*.
+11. Guo, C., Pleiss, G., Sun, Y., & Weinberger, K. Q. (2017). On calibration of modern neural networks. *ICML*.
+12. Celebi, M. E., et al. (2007). A methodological approach to the classification of dermoscopy images. *Computerized Medical Imaging and Graphics*, 31(6), 362–373.
+13. Dalal, N., & Triggs, B. (2005). Histograms of oriented gradients for human detection. *CVPR*.
+14. Ojala, T., Pietikäinen, M., & Mäenpää, T. (2002). Multiresolution gray-scale and rotation invariant texture classification with local binary patterns. *IEEE TPAMI*, 24(7), 971–987.
+15. Haralick, R. M., Shanmugam, K., & Dinstein, I. (1973). Textural features for image classification. *IEEE Trans. SMC*, 3(6), 610–621.
+16. Pedregosa, F., et al. (2011). Scikit-learn: Machine learning in Python. *JMLR*, 12, 2825–2830.
 
 ---
 
-**Project:** HAM10000 Skin Lesion Classification & Retrieval Pipeline  
-**Institution:** University M'Hamed Bougara of Boumerdes  
-**Academic Year:** 2026–2027
+**Institution:** University M'Hamed Bougara of Boumerdes · **Academic Year:** 2026–2027
