@@ -158,13 +158,14 @@ The classical baseline establishes a reference point for comparing traditional m
 
 ### 5.1 Handcrafted Feature Extraction
 
-The descriptors used are:
+Each image is resized, a rough lesion mask is obtained (Otsu thresholding on the blurred grayscale image, keeping the most central blob), and a 441-dimensional feature vector is computed:
 
-- **Color Features:** RGB and HSV color histograms.
-- **Texture Features:** Local Binary Patterns (LBP) and Gray-Level Co-occurrence Matrix (GLCM).
-- **Shape Features:** Geometric and morphological descriptors.
+- **Color (69 features):** HSV histograms, CIELAB channel statistics (mean, std, skewness), and lesion-vs-background color contrast.
+- **Texture (38 features):** Local Binary Patterns (uniform, two scales) and Gray-Level Co-occurrence Matrix (GLCM) statistics.
+- **Gradient (324 features):** Histogram of Oriented Gradients (HOG).
+- **Lesion shape (10 features):** geometric descriptors computed from the lesion mask.
 
-The extracted features are organized into feature matrices, with one row per image.
+The extracted features are organized into a feature matrix with one row per image (`features/classical.npy`, stored on Drive). A feature-group ablation (each group alone vs. all-without-group) is saved in `eda/baseline_feature_ablation.csv`.
 
 ### 5.2 Classical Classifiers
 
