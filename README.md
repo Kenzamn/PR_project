@@ -62,7 +62,6 @@ This is an academic prototype, **not** a diagnostic tool.
 PR_project/
 ├── README.md
 ├── requirements.txt
-├── .gitignore
 ├── notebooks/
 │   ├── 01_data_preparation_and_classical_baseline.ipynb
 │   ├── 02_learned_representations.ipynb
@@ -72,7 +71,6 @@ PR_project/
 │   └── splits/
 │       ├── split_v1.csv
 │       └── folds_v1.csv
-└── report/            # technical report (PDF) and defense slides
 ```
 
 ---
